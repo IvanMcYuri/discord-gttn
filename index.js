@@ -31,20 +31,41 @@ client.on("messageCreate", async (message) => {
   const categoryName = WATCHED_CHANNELS[message.channelId];
   if (!categoryName) return;
 
-  // 3. Отправляем предупреждение автору с автоудалением через 5 секунд (5000 мс)
+  // 3. Проверяем наличие медиа (вложенные файлы или медиа-ссылки/гифки)
+  const hasMedia =
+    message.attachments.size > 0 ||
+    message.embeds.some((e) => e.image || e.video || e.thumbnail);
+
+  // Если в сообщении ТОЛЬКО текст (нет медиа)
+  if (!hasMedia) {
+    try {
+      await message.delete();
+      const warn = await message.channel.send({
+        content: `⚠️ <@${message.author.id}>, чат только для медиа!`
+      });
+      setTimeout(() => warn.delete().catch(() => {}), 5000);
+    } catch (err) {
+      console.error("Ошибка при удалении текстового сообщения:", err.message);
+    }
+    return; // Останавливаемся — в Make ничего не отправляем!
+  }
+
+  // 4. Если медиа есть — уведомляем автора о рассмотрении заявки
   try {
     const notice = await message.reply({
-      content: `⏳ <@${message.author.id}>, your submission has been accepted and is currently being reviewed by the moderators!\n// <@${message.author.id}>, ваша заявка на публикацію принята и находится на разсмотрѣніи модераторами!`
+      content: `⏳ <@${message.author.id}>, ваша заявка на публикацию принята и находится на рассмотрении модераторами!`
     });
-
-    setTimeout(() => {
-      notice.delete().catch(() => {});
-    }, 5000);
+    setTimeout(() => notice.delete().catch(() => {}), 5000);
   } catch (err) {
     console.error("Не удалось отправить уведомление:", err.message);
   }
 
-  // 4. Передаем данные заявки в Make
+  // 5. Собираем ссылки на медиа (и вложения, и ссылки из embed, если кинули гифку/картинку ссылкой)
+  const attachmentUrls = message.attachments.map((a) => a.url);
+  const embedUrls = message.embeds
+    .map((e) => e.image?.url || e.video?.url || e.url)
+    .filter(Boolean);
+
   const payload = {
     category: categoryName,
     channel_id: message.channelId,
@@ -52,10 +73,11 @@ client.on("messageCreate", async (message) => {
     content: message.content,
     author_id: message.author.id,
     author_username: message.author.username,
-    attachments: message.attachments.map(a => a.url),
+    attachments: [...new Set([...attachmentUrls, ...embedUrls])],
     created_at: message.createdAt.toISOString()
   };
 
+  // 6. Передаем заявку с медиа в Make
   await fetch(MAKE_WEBHOOK_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
