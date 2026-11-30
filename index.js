@@ -24,11 +24,14 @@ client.once("ready", () => {
 });
 
 client.on("messageCreate", async (message) => {
-  if (message.author.bot) return;
+  // 1. Отсеиваем любых ботов, самого себя и вебхуки
+  if (message.author?.bot || message.webhookId || message.system) return;
 
+  // 2. Проверяем, входит ли канал в список из 5 каналов
   const categoryName = WATCHED_CHANNELS[message.channelId];
   if (!categoryName) return;
 
+  // 3. Формируем JSON для Make
   const payload = {
     category: categoryName,
     channel_id: message.channelId,
@@ -36,10 +39,12 @@ client.on("messageCreate", async (message) => {
     content: message.content,
     author_id: message.author.id,
     author_username: message.author.username,
+    is_bot: Boolean(message.author.bot),
     attachments: message.attachments.map(a => a.url),
     created_at: message.createdAt.toISOString()
   };
 
+  // 4. Отправляем в Make
   await fetch(MAKE_WEBHOOK_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
