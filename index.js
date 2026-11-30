@@ -4,11 +4,11 @@ const BOT_TOKEN = process.env.BOT_TOKEN;
 const MAKE_WEBHOOK_URL = process.env.MAKE_WEBHOOK_URL;
 
 const WATCHED_CHANNELS = {
-  "1446455390622453821": "memes",
-  "1446471410418581627": "beauty",
-  "1477392714529116492": "aesthetics",
-  "1487173285451006014": "art",
-  "1446519819292643441": "culinary"
+  "1446455390622453821": { category: "memes", mod_thread_id: "1576953550968201236" },
+  "1446471410418581627": { category: "beauty", mod_thread_id: "1576953697957716110" },
+  "1477392714529116492": { category: "aesthetics", mod_thread_id: "1576954506191577311" },
+  "1487173285451006014": { category: "art", mod_thread_id: "1576954633597747242" },
+  "1446519819292643441": { category: "culinary", mod_thread_id: "1576954670998360115" }
 };
 
 const client = new Client({
@@ -27,50 +27,57 @@ client.on("messageCreate", async (message) => {
   // 1. Отсеиваем ботов, вебхуки и системные сообщения
   if (message.author?.bot || message.webhookId || message.system) return;
 
-  // 2. Проверяем, входит ли канал в список 5 каналов
-  const categoryName = WATCHED_CHANNELS[message.channelId];
-  if (!categoryName) return;
+  // 2. Проверяем, входит ли канал в список и берем настройки
+  const channelConfig = WATCHED_CHANNELS[message.channelId];
+  if (!channelConfig) return;
 
-  // 3. Проверяем наличие медиа (вложенные файлы или медиа-ссылки/гифки)
+ // 3. Достаем данные: если сообщение переслано, берем их из messageSnapshots, иначе из самого message
+  const forwarded = message.messageSnapshots?.first();
+  const targetAttachments = forwarded ? forwarded.attachments : message.attachments;
+  const targetEmbeds = forwarded ? forwarded.embeds : message.embeds;
+  const targetContent = forwarded ? forwarded.content : message.content;
+
+  // Проверяем наличие медиа (в обычном или пересланном сообщении)
   const hasMedia =
-    message.attachments.size > 0 ||
-    message.embeds.some((e) => e.image || e.video || e.thumbnail);
+    (targetAttachments && targetAttachments.size > 0) ||
+    (targetEmbeds && targetEmbeds.some((e) => e.image || e.video || e.thumbnail));
 
   // Если в сообщении ТОЛЬКО текст (нет медиа)
   if (!hasMedia) {
     try {
       await message.delete();
       const warn = await message.channel.send({
-        content: `⚠️ <@${message.author.id}>, чат только для медиа!`
+        content: `⚠️ <@${message.author.id}>, chat is only for media // чатъ​ только для ​медіа​ !`
       });
       setTimeout(() => warn.delete().catch(() => {}), 5000);
     } catch (err) {
       console.error("Ошибка при удалении текстового сообщения:", err.message);
     }
-    return; // Останавливаемся — в Make ничего не отправляем!
+    return;
   }
 
-  // 4. Если медиа есть — уведомляем автора о рассмотрении заявки
+  // 4. Уведомляем автора о рассмотрении заявки
   try {
     const notice = await message.reply({
-      content: `⏳ <@${message.author.id}>, ваша заявка на публикацию принята и находится на рассмотрении модераторами!`
+      content: `⏳ <@${message.author.id}>, your request for post has been accepted and is under review by the moderators !\n// ваша заявка на публикацію принята и находится на разсмотрѣніи модераторами !`
     });
     setTimeout(() => notice.delete().catch(() => {}), 5000);
   } catch (err) {
     console.error("Не удалось отправить уведомление:", err.message);
   }
 
-  // 5. Собираем ссылки на медиа (и вложения, и ссылки из embed, если кинули гифку/картинку ссылкой)
-  const attachmentUrls = message.attachments.map((a) => a.url);
-  const embedUrls = message.embeds
-    .map((e) => e.image?.url || e.video?.url || e.url)
-    .filter(Boolean);
+  // 5. Собираем ссылки на медиа из обычного или пересланного сообщения
+  const attachmentUrls = targetAttachments ? targetAttachments.map((a) => a.url) : [];
+  const embedUrls = targetEmbeds
+    ? targetEmbeds.map((e) => e.image?.url || e.video?.url || e.url).filter(Boolean)
+    : [];
 
   const payload = {
-    category: categoryName,
+    category: channelConfig.category,
+    mod_thread_id: channelConfig.mod_thread_id,
     channel_id: message.channelId,
     message_id: message.id,
-    content: message.content,
+    content: targetContent || "",
     author_id: message.author.id,
     author_username: message.author.username,
     attachments: [...new Set([...attachmentUrls, ...embedUrls])],
