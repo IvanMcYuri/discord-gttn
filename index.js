@@ -20,18 +20,31 @@ const client = new Client({
 });
 
 client.once("ready", () => {
-  console.log(`Бот запущен и слушает 5 каналов как ${client.user.tag}`);
+  console.log(`Бот запущен и слушает каналы как ${client.user.tag}`);
 });
 
 client.on("messageCreate", async (message) => {
-  // 1. Отсеиваем любых ботов, самого себя и вебхуки
+  // 1. Отсеиваем ботов, вебхуки и системные сообщения
   if (message.author?.bot || message.webhookId || message.system) return;
 
-  // 2. Проверяем, входит ли канал в список из 5 каналов
+  // 2. Проверяем, входит ли канал в список 5 каналов
   const categoryName = WATCHED_CHANNELS[message.channelId];
   if (!categoryName) return;
 
-  // 3. Формируем JSON для Make
+  // 3. Отправляем предупреждение автору с автоудалением через 5 секунд (5000 мс)
+  try {
+    const notice = await message.reply({
+      content: `⏳ <@${message.author.id}>, your submission has been accepted and is currently being reviewed by the moderators!\n// <@${message.author.id}>, ваша заявка на публикацію принята и находится на разсмотрѣніи модераторами!`
+    });
+
+    setTimeout(() => {
+      notice.delete().catch(() => {});
+    }, 5000);
+  } catch (err) {
+    console.error("Не удалось отправить уведомление:", err.message);
+  }
+
+  // 4. Передаем данные заявки в Make
   const payload = {
     category: categoryName,
     channel_id: message.channelId,
@@ -39,12 +52,10 @@ client.on("messageCreate", async (message) => {
     content: message.content,
     author_id: message.author.id,
     author_username: message.author.username,
-    is_bot: Boolean(message.author.bot),
     attachments: message.attachments.map(a => a.url),
     created_at: message.createdAt.toISOString()
   };
 
-  // 4. Отправляем в Make
   await fetch(MAKE_WEBHOOK_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
