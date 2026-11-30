@@ -49,7 +49,7 @@ client.on("messageCreate", async (message) => {
       const warn = await message.channel.send({
         content: `⚠️ <@${message.author.id}>, chat is only for media // чатъ​ только для ​медіа​ !`
       });
-      setTimeout(() => warn.delete().catch(() => {}), 5000);
+      setTimeout(() => warn.delete().catch(() => {}), 14880);
     } catch (err) {
       console.error("Ошибка при удалении текстового сообщения:", err.message);
     }
@@ -61,7 +61,7 @@ client.on("messageCreate", async (message) => {
     const notice = await message.reply({
       content: `⏳ <@${message.author.id}>, your request for post has been accepted and is under review by the moderators !\n// ваша заявка на публикацію принята и находится на разсмотрѣніи модераторами !`
     });
-    setTimeout(() => notice.delete().catch(() => {}), 5000);
+    setTimeout(() => notice.delete().catch(() => {}), 14880);
   } catch (err) {
     console.error("Не удалось отправить уведомление:", err.message);
   }
