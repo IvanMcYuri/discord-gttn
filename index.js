@@ -1,7 +1,10 @@
-import { Client, GatewayIntentBits } from "discord.js";
+import { Client, GatewayIntentBits, Partials } from "discord.js";
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 const MAKE_WEBHOOK_URL = process.env.MAKE_WEBHOOK_URL;
+const LOG_CHANNEL_ID = process.env.LOG_CHANNEL_ID;
+
+const TARGET_ROLE_ID = "1537765405995831406";
 
 const WATCHED_CHANNELS = {
   "1446455390622453821": { category: "memes", mod_thread_id: "1576953550968201236" },
@@ -15,34 +18,34 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent
-  ]
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildMembers
+  ],
+  partials: [Partials.GuildMember]
 });
 
 client.once("ready", () => {
-  console.log(`Бот запущен и слушает каналы как ${client.user.tag}`);
+  console.log(`✅ Бот запущен как ${client.user.tag}. Слушает медиа-каналы и выход участников (лог: ${LOG_CHANNEL_ID})`);
 });
 
+// =========================================================================
+// 1. ПРЕДМОДЕРАЦИЯ МЕДИА В 5 КАНАЛАХ (отправка заявок в Make)
+// =========================================================================
 client.on("messageCreate", async (message) => {
-  // 1. Отсеиваем ботов, вебхуки и системные сообщения
   if (message.author?.bot || message.webhookId || message.system) return;
 
-  // 2. Проверяем, входит ли канал в список и берем настройки
   const channelConfig = WATCHED_CHANNELS[message.channelId];
   if (!channelConfig) return;
 
- // 3. Достаем данные: если сообщение переслано, берем их из messageSnapshots, иначе из самого message
   const forwarded = message.messageSnapshots?.first();
   const targetAttachments = forwarded ? forwarded.attachments : message.attachments;
   const targetEmbeds = forwarded ? forwarded.embeds : message.embeds;
   const targetContent = forwarded ? forwarded.content : message.content;
 
-  // Проверяем наличие медиа (в обычном или пересланном сообщении)
   const hasMedia =
     (targetAttachments && targetAttachments.size > 0) ||
     (targetEmbeds && targetEmbeds.some((e) => e.image || e.video || e.thumbnail));
 
-  // Если в сообщении ТОЛЬКО текст (нет медиа)
   if (!hasMedia) {
     try {
       await message.delete();
@@ -56,7 +59,6 @@ client.on("messageCreate", async (message) => {
     return;
   }
 
-  // 4. Уведомляем автора о рассмотрении заявки
   try {
     const notice = await message.reply({
       content: `⏳ <@${message.author.id}>, your request for post has been accepted and is under review by the moderators !\n// ваша заявка на публикацію принята и находится на разсмотрѣніи модераторами !`
@@ -66,7 +68,6 @@ client.on("messageCreate", async (message) => {
     console.error("Не удалось отправить уведомление:", err.message);
   }
 
-  // 5. Собираем ссылки на медиа из обычного или пересланного сообщения
   const attachmentUrls = targetAttachments ? targetAttachments.map((a) => a.url) : [];
   const embedUrls = targetEmbeds
     ? targetEmbeds.map((e) => e.image?.url || e.video?.url || e.url).filter(Boolean)
@@ -84,12 +85,88 @@ client.on("messageCreate", async (message) => {
     created_at: message.createdAt.toISOString()
   };
 
-  // 6. Передаем заявку с медиа в Make
   await fetch(MAKE_WEBHOOK_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
+});
+
+// =========================================================================
+// 2. УВЕДОМЛЕНИЕ В COMPONENTS V2 ПРИ ВЫХОДЕ УЧАСТНИКА С СЕРВЕРА
+// =========================================================================
+client.on("guildMemberRemove", async (member) => {
+  console.log(`🚪 Событие выхода: ${member.user?.tag} (${member.id})`);
+
+  if (member.user?.bot || !LOG_CHANNEL_ID) return;
+
+  const hadTargetRole = member.roles.cache.has(TARGET_ROLE_ID);
+
+  try {
+    await member.guild.members.fetch();
+  } catch (err) {
+    console.error("Ошибка fetch участников:", err.message);
+  }
+
+  const humans = member.guild.members.cache.filter((m) => !m.user.bot);
+  const totalMembers = humans.size;
+  const roleMembersCount = humans.filter((m) => m.roles.cache.has(TARGET_ROLE_ID)).size;
+
+  let topText = "";
+  let bottomText = "";
+
+  if (hadTargetRole) {
+    topText = `<@${member.id}> has left us.\n-# *${roleMembersCount} people out of ${totalMembers} continue to fight*`;
+    bottomText = `<@${member.id}> въ строю.\n-# *${roleMembersCount} людей изъ ${totalMembers} продолжаютъ борьбу*`;
+  } else {
+    topText = `<@${member.id}> has left.\n-# *${totalMembers} on the server*`;
+    bottomText = `<@${member.id}> двѣсти.\n-# *На серверѣ ${totalMembers}*`;
+  }
+
+  const messagePayload = {
+    flags: 32768,
+    components: [
+      {
+        type: 17,
+        components: [
+          {
+            type: 10,
+            content: topText
+          },
+          {
+            type: 14,
+            spacing: 1
+          },
+          {
+            type: 10,
+            content: bottomText
+          }
+        ]
+      }
+    ]
+  };
+
+  const apiUrl = "https://discord.com" + "/api/v10/channels/" + LOG_CHANNEL_ID + "/messages";
+
+  try {
+    const res = await fetch(apiUrl, {
+      method: "POST",
+      headers: {
+        "Authorization": `Bot ${BOT_TOKEN}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(messagePayload)
+    });
+
+    const responseText = await res.text();
+    if (!res.ok) {
+      console.error(`❌ Ошибка Discord API (${res.status}):`, responseText);
+    } else {
+      console.log("✅ Сообщение о выходе успешно отправлено!");
+    }
+  } catch (err) {
+    console.error("❌ Ошибка сети:", err.message);
+  }
 });
 
 client.login(BOT_TOKEN);
