@@ -6,6 +6,12 @@ const LOG_CHANNEL_ID = process.env.LOG_CHANNEL_ID;
 
 const TARGET_ROLE_ID = "1537765405995831406";
 
+// Настройки для выдачи/снятия ролей по реакции
+const REACTION_CHANNEL_ID = "1265984719749910619";
+const REACTION_MESSAGE_ID = "1497514232147738776";
+const ADD_ROLE_ID = "1578912389125111991";
+const REMOVE_ROLE_ID = "1578912993100701796";
+
 const WATCHED_CHANNELS = {
   "1446455390622453821": { category: "memes", mod_thread_id: "1576953550968201236" },
   "1446471410418581627": { category: "beauty", mod_thread_id: "1576953697957716110" },
@@ -19,17 +25,65 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
-    GatewayIntentBits.GuildMembers
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessageReactions
   ],
-  partials: [Partials.GuildMember]
+  partials: [
+    Partials.GuildMember,
+    Partials.Message,
+    Partials.Channel,
+    Partials.Reaction
+  ]
 });
 
 client.once("ready", () => {
-  console.log(`✅ Бот запущен как ${client.user.tag}. Слушает медиа-каналы и выход участников (лог: ${LOG_CHANNEL_ID})`);
+  console.log(`✅ Бот запущен как ${client.user.tag}. Все модули активны.`);
 });
 
 // =========================================================================
-// 1. ПРЕДМОДЕРАЦИЯ МЕДИА В 5 КАНАЛАХ (отправка заявок в Make)
+// 1. ВЫДАЧА И СНЯТИЕ РОЛИ ПО РЕАКЦИИ НА ПОСТ
+// =========================================================================
+client.on("messageReactionAdd", async (reaction, user) => {
+  if (user.bot) return;
+
+  // Если сообщение или реакция не в кэше — подгружаем их
+  if (reaction.partial) {
+    try {
+      await reaction.fetch();
+    } catch (err) {
+      console.error("Ошибка fetch реакции:", err.message);
+      return;
+    }
+  }
+
+  // Проверяем нужный канал и нужный ID сообщения
+  if (reaction.message.channelId !== REACTION_CHANNEL_ID) return;
+  if (reaction.message.id !== REACTION_MESSAGE_ID) return;
+
+  try {
+    const guild = reaction.message.guild;
+    if (!guild) return;
+
+    const member = await guild.members.fetch(user.id);
+
+    // Выдаем новую роль, если её ещё нет
+    if (!member.roles.cache.has(ADD_ROLE_ID)) {
+      await member.roles.add(ADD_ROLE_ID);
+      console.log(`➕ Выдана роль ${ADD_ROLE_ID} участнику ${user.tag}`);
+    }
+
+    // Забираем старую роль, если она есть
+    if (member.roles.cache.has(REMOVE_ROLE_ID)) {
+      await member.roles.remove(REMOVE_ROLE_ID);
+      console.log(`➖ Снята роль ${REMOVE_ROLE_ID} у участника ${user.tag}`);
+    }
+  } catch (err) {
+    console.error(`❌ Ошибка при изменении ролей по реакции для ${user.tag}:`, err.message);
+  }
+});
+
+// =========================================================================
+// 2. ПРЕДМОДЕРАЦИЯ МЕДИА В 5 КАНАЛАХ (отправка заявок в Make)
 // =========================================================================
 client.on("messageCreate", async (message) => {
   if (message.author?.bot || message.webhookId || message.system) return;
@@ -93,7 +147,7 @@ client.on("messageCreate", async (message) => {
 });
 
 // =========================================================================
-// 2. УВЕДОМЛЕНИЕ В COMPONENTS V2 ПРИ ВЫХОДЕ УЧАСТНИКА С СЕРВЕРА
+// 3. УВЕДОМЛЕНИЕ В COMPONENTS V2 ПРИ ВЫХОДЕ УЧАСТНИКА С СЕРВЕРА
 // =========================================================================
 client.on("guildMemberRemove", async (member) => {
   console.log(`🚪 Событие выхода: ${member.user?.tag} (${member.id})`);
