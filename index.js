@@ -36,8 +36,16 @@ const client = new Client({
   ]
 });
 
-client.once("ready", () => {
+client.once("ready", async () => {
   console.log(`✅ Бот запущен как ${client.user.tag}. Все модули активны.`);
+  for (const guild of client.guilds.cache.values()) {
+    try {
+      await guild.members.fetch();
+      console.log(`👥 Загружено участников для ${guild.name}: ${guild.memberCount}`);
+    } catch (err) {
+      console.error(`⚠️ Не удалось загрузить участников для ${guild.name}:`, err.message);
+    }
+  }
 });
 
 // =========================================================================
@@ -162,9 +170,14 @@ client.on("guildMemberRemove", async (member) => {
     console.error("Ошибка fetch участников:", err.message);
   }
 
-  const humans = member.guild.members.cache.filter((m) => !m.user.bot);
-  const totalMembers = humans.size;
-  const roleMembersCount = humans.filter((m) => m.roles.cache.has(TARGET_ROLE_ID)).size;
+  const botsCount = member.guild.members.cache.filter((m) => m.user.bot).size;
+  const totalMembers = Math.max(
+    member.guild.memberCount - botsCount,
+    member.guild.members.cache.filter((m) => !m.user.bot).size
+  );
+  const roleMembersCount = member.guild.members.cache.filter(
+    (m) => !m.user.bot && m.roles.cache.has(TARGET_ROLE_ID)
+  ).size;
 
   let topText = "";
   let bottomText = "";
