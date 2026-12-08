@@ -184,10 +184,10 @@ client.on("guildMemberRemove", async (member) => {
 
   if (hadTargetRole) {
     topText = `<:left:1579720806001549343>\n### <@${member.id}> on the shield.\n-# *${roleMembersCount} people out of ${totalMembers} continue to fight*`;
-    bottomText = `<@${member.id}> въ строю.\n-# *${roleMembersCount} людей изъ ${totalMembers} продолжаютъ борьбу*`;
+    bottomText = `## <@${member.id}> въ строю.\n-# *${roleMembersCount} людей изъ ${totalMembers} продолжаютъ борьбу*`;
   } else {
     topText = `<:left:1579720806001549343>\n### <@${member.id}> has left.\n-# *${totalMembers} on the server*`;
-    bottomText = `<@${member.id}> двѣсти.\n-# *На серверѣ ${totalMembers}*`;
+    bottomText = `## <@${member.id}> двѣсти.\n-# *На серверѣ ${totalMembers}*`;
   }
 
   const messagePayload = {
