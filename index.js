@@ -20,6 +20,9 @@ const WATCHED_CHANNELS = {
   "1446519819292643441": { category: "culinary", mod_thread_id: "1576954670998360115" }
 };
 
+// Уникальный ID запуска для отслеживания дублей процессов в логах
+const INSTANCE_ID = Math.random().toString(36).substring(2, 7).toUpperCase();
+
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -36,14 +39,15 @@ const client = new Client({
   ]
 });
 
-client.once("ready", async () => {
-  console.log(`✅ Бот запущен как ${client.user.tag}. Все модули активны.`);
+client.once("clientReady", async () => {
+  console.log(`✅ [ID: ${INSTANCE_ID}] Бот запущен как ${client.user.tag}. Все модули активны.`);
   for (const guild of client.guilds.cache.values()) {
     try {
       await guild.members.fetch();
-      console.log(`👥 Загружено участников для ${guild.name}: ${guild.memberCount}`);
+      const humans = guild.members.cache.filter((m) => !m.user.bot).size;
+      console.log(`👥 [ID: ${INSTANCE_ID}] Загружено участников для ${guild.name}: всего ${guild.memberCount}, людей ${humans}`);
     } catch (err) {
-      console.error(`⚠️ Не удалось загрузить участников для ${guild.name}:`, err.message);
+      console.error(`⚠️ [ID: ${INSTANCE_ID}] Не удалось загрузить участников для ${guild.name}:`, err.message);
     }
   }
 });
@@ -54,7 +58,6 @@ client.once("ready", async () => {
 client.on("messageReactionAdd", async (reaction, user) => {
   if (user.bot) return;
 
-  // Если сообщение или реакция не в кэше — подгружаем их
   if (reaction.partial) {
     try {
       await reaction.fetch();
@@ -64,7 +67,6 @@ client.on("messageReactionAdd", async (reaction, user) => {
     }
   }
 
-  // Проверяем нужный канал и нужный ID сообщения
   if (reaction.message.channelId !== REACTION_CHANNEL_ID) return;
   if (reaction.message.id !== REACTION_MESSAGE_ID) return;
 
@@ -74,13 +76,11 @@ client.on("messageReactionAdd", async (reaction, user) => {
 
     const member = await guild.members.fetch(user.id);
 
-    // Выдаем новую роль, если её ещё нет
     if (!member.roles.cache.has(ADD_ROLE_ID)) {
       await member.roles.add(ADD_ROLE_ID);
       console.log(`➕ Выдана роль ${ADD_ROLE_ID} участнику ${user.tag}`);
     }
 
-    // Забираем старую роль, если она есть
     if (member.roles.cache.has(REMOVE_ROLE_ID)) {
       await member.roles.remove(REMOVE_ROLE_ID);
       console.log(`➖ Снята роль ${REMOVE_ROLE_ID} у участника ${user.tag}`);
@@ -158,25 +158,20 @@ client.on("messageCreate", async (message) => {
 // 3. УВЕДОМЛЕНИЕ В COMPONENTS V2 ПРИ ВЫХОДЕ УЧАСТНИКА С СЕРВЕРА
 // =========================================================================
 client.on("guildMemberRemove", async (member) => {
-  console.log(`🚪 Событие выхода: ${member.user?.tag} (${member.id})`);
+  console.log(`🚪 [ID: ${INSTANCE_ID}] Событие выхода: ${member.user?.tag} (${member.id})`);
 
   if (member.user?.bot || !LOG_CHANNEL_ID) return;
 
   const hadTargetRole = member.roles.cache.has(TARGET_ROLE_ID);
 
-  try {
-    await member.guild.members.fetch();
-  } catch (err) {
-    console.error("Ошибка fetch участников:", err.message);
-  }
+  // Удаляем вышедшего из кэша на случай, если Discord ещё не успел это сделать
+  member.guild.members.cache.delete(member.id);
 
-  const botsCount = member.guild.members.cache.filter((m) => m.user.bot).size;
-  const totalMembers = Math.max(
-    member.guild.memberCount - botsCount,
-    member.guild.members.cache.filter((m) => !m.user.bot).size
-  );
-  const roleMembersCount = member.guild.members.cache.filter(
-    (m) => !m.user.bot && m.roles.cache.has(TARGET_ROLE_ID)
+  // Считаем только по актуальному кэшу (уже загружен при старте бота)
+  const humanMembers = member.guild.members.cache.filter((m) => !m.user.bot);
+  const totalMembers = humanMembers.size;
+  const roleMembersCount = humanMembers.filter((m) =>
+    m.roles.cache.has(TARGET_ROLE_ID)
   ).size;
 
   let topText = "";
@@ -213,7 +208,7 @@ client.on("guildMemberRemove", async (member) => {
     ]
   };
 
-  const apiUrl = "https://discord.com" + "/api/v10/channels/" + LOG_CHANNEL_ID + "/messages";
+  const apiUrl = `https://discord.com{LOG_CHANNEL_ID}/messages`;
 
   try {
     const res = await fetch(apiUrl, {
@@ -227,12 +222,12 @@ client.on("guildMemberRemove", async (member) => {
 
     const responseText = await res.text();
     if (!res.ok) {
-      console.error(`❌ Ошибка Discord API (${res.status}):`, responseText);
+      console.error(`❌ [ID: ${INSTANCE_ID}] Ошибка Discord API (${res.status}):`, responseText);
     } else {
-      console.log("✅ Сообщение о выходе успешно отправлено!");
+      console.log(`✅ [ID: ${INSTANCE_ID}] Сообщение о выходе успешно отправлено!`);
     }
   } catch (err) {
-    console.error("❌ Ошибка сети:", err.message);
+    console.error(`❌ [ID: ${INSTANCE_ID}] Ошибка сети:`, err.message);
   }
 });
 
