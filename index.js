@@ -208,7 +208,7 @@ client.on("guildMemberRemove", async (member) => {
     ]
   };
 
-  const apiUrl = `https://discord.com{LOG_CHANNEL_ID}/messages`;
+  const apiUrl = "https://discord.com" + "/api/v10/channels/" + LOG_CHANNEL_ID + "/messages";
 
   try {
     const res = await fetch(apiUrl, {
