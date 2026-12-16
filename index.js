@@ -158,6 +158,8 @@ client.on("messageCreate", async (message) => {
 // 3. УВЕДОМЛЕНИЕ В COMPONENTS V2 ПРИ ВЫХОДЕ УЧАСТНИКА С СЕРВЕРА
 // =========================================================================
 client.on("guildMemberRemove", async (member) => {
+  if (member.guild.id !== "1236655029734346803") return;
+
   console.log(`🚪 [ID: ${INSTANCE_ID}] Событие выхода: ${member.user?.tag} (${member.id})`);
 
   if (member.user?.bot || !LOG_CHANNEL_ID) return;
